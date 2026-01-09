@@ -1,0 +1,599 @@
+
+import "stdio.h"
+import "string.h"
+import "malloc.h"
+
+// FOL
+// type term = Const (char*) | Var (char*) | Fun (char*, termlist)
+// type termlist = Nil | Cons(term, termlist)
+// type atom = Op (char*, termlist)
+// type literal = Pos (atom) | Neg(atom)
+// type clause = EmptyClause | Disj (literal, clause)
+// type formula = False | Conj (clause, formula)
+
+// PROP
+type atom = Atom (char*)
+type literal = Pos (atom) | Neg(atom)
+type clause = EmptyClause | Disj (literal, clause)
+type formula = False | Conj (clause, formula)
+
+/*********** SHOW ************/
+
+fun show_atom (a : atom) : char* {
+    match (a) {
+        Atom(var s) {
+            return strdup(s);
+        }
+    }
+}
+
+fun show_literal (l : literal) : char* {
+    match (l) {
+        Pos(var a) {
+            return strdup(show_atom (a));
+        },
+        Neg(var a) {
+            let sign := cast(char*, malloc(2));
+            sign[0] = '!';
+            sign[1] = cast(char, 0);
+            return strcat(sign, strdup(show_atom(a)));
+        }
+    }
+}
+
+fun show_clause (c : clause) : char* {
+    match (c) {
+        EmptyClause {
+            let res := cast(char*, malloc(2));
+            res[0] = '1';
+            res[1] = cast(char, 0);
+            return res
+        },
+        Disj (var l, var c1) {
+            let s1 := strdup(show_literal(l));
+            let s2 := strdup(show_clause(c1));
+            let res := malloc(strlen(s1) + strlen (s2) + 4);
+            sprintf(res, "%s v %s", s1, s2);
+            return res
+        }
+    }
+}
+
+fun show_formula (f : formula) : char* {
+    match (f) {
+        False {
+            let res := cast(char*, malloc(2));
+            res[0] = '0';
+            res[1] = cast(char, 0);
+            return res
+        },
+        Conj (var c, var f1) {
+            let s1 := strdup(show_clause(c));
+            let s2 := strdup(show_formula(f1));
+            let res := malloc(strlen(s1) + strlen (s2) + 3);
+            sprintf(res, "%s, %s", s1, s2);
+            return res
+        }
+    }
+}
+
+/************* FORMULA UTILS  ***************/
+
+fun formula_len (f : formula) : int {
+     match (f) {
+        False {
+	      return 0
+        },
+        Conj (_, var f1) {
+            return 1 + formula_len(f1) 
+        }
+    }
+}
+
+
+/************* CLAUSE UTILS  ***************/
+
+/* checks whether all elements of a clause satisfy a property  */
+fun clause_forall (prop : literal => bool, c : clause) : bool {
+    match (c) {
+        EmptyClause {return true},
+        Disj(var l, var c1) {return prop(l) && clause_forall (prop, c1)}
+    }
+}
+
+/* checks whether there exists an element of a clause satisfying a property  */
+fun clause_exists (prop : literal => bool, c : clause) : bool {
+    match (c) {
+        EmptyClause {return false},
+        Disj(var l, var c1) {
+            if (prop(l)) {
+                return true
+            };
+            return clause_exists (prop, c1)
+        }
+    }
+}
+
+/* performs the union of two clauses */
+fun clause_union (c1 : clause, c2 : clause) : clause {
+    match (c1) {
+        EmptyClause {return c2},
+        Disj(var l, var c1) {return Disj(l, clause_union(c1, c2))}
+    }
+}
+
+type literal_pair = LP (literal, literal)
+
+/* checks equality of two strings  */
+fun streq (a : char* , b : char*) : bool {
+    return strcmp(a, b) == 0 
+}
+
+/* checks equality of two literals */
+fun lit_equal (l1 : literal, l2 : literal) : bool {
+    let lp := LP (l1, l2);
+    match (lp) {
+        LP(Pos(Atom(var x1)), Pos(Atom(var x2))) {return streq (x1, x2)},
+        LP(Neg(Atom(var x1)), Neg(Atom(var x2))) {return streq (x1, x2)},
+        _ {return false}
+    }
+}
+
+/* counts occurrences of a literal in a clause */
+fun lit_occur_number (l : literal, c : clause) : int {
+    match (c) {
+        EmptyClause {return 0},
+        Disj(var l1, var c1) {
+            return (if(lit_equal(l, l1)) then 1 else 0) + lit_occur_number (l, c1)
+        }
+    }
+}
+
+/* checks equality of two clauses (iff all literals in c1 U c2 appear the same #times in c1 and c2) */
+fun clause_equal (c1 : clause, c2 : clause) : bool {
+    let check_occur_same_ntimes :=  (l : literal) : bool {return lit_occur_number (l, c1) == lit_occur_number (l, c2)};
+    return (clause_forall(check_occur_same_ntimes, c1)) &&
+    	   (clause_forall(check_occur_same_ntimes, c2))
+}
+
+/***************** LISTS  ********************/
+
+type string_list = EmptySList | SList(char*, string_list)
+type literal_list = EmptyLList | LList(literal, literal_list)
+
+/* checks whether all elements of a list satisfy a property  */
+fun slist_forall (prop : char* => bool, c : string_list) : bool {
+    match (c) {
+        EmptySList {return true},
+        SList(var l, var c1) {return prop(l) && slist_forall (prop, c1)}
+    }
+}
+
+/* checks whether all elements of a list satisfy a property  */
+fun llist_forall (prop : literal => bool, c : literal_list) : bool {
+    match (c) {
+        EmptyLList {return true},
+        LList(var l, var c1) {return prop(l) && llist_forall (prop, c1)}
+    }
+}
+
+/* checks whether there exists an element of a list satisfying a property  */
+fun slist_exists (prop : char* => bool, c : string_list) : bool {
+    match (c) {
+        EmptySList {return false},
+        SList(var l, var c1) {
+            if (prop(l)) {
+                return true
+            };
+            return slist_exists (prop, c1)
+        }
+    }
+}
+
+/* checks whether there exists an element of a list satisfying a property  */
+fun llist_exists (prop : literal => bool, c : literal_list) : bool {
+    match (c) {
+        EmptyLList {return false},
+        LList(var l, var c1) {
+            if (prop(l)) {
+                return true
+            };
+            return llist_exists (prop, c1)
+        }
+    }
+}
+
+/* performs the union of two lists */
+fun slist_union (c1 : string_list, c2 : string_list) : string_list {
+    match (c1) {
+        EmptySList {return c2},
+        SList(var l, var c1) {return SList(l, slist_union(c1, c2))}
+    }
+}
+
+/* performs the union of two lists */
+fun llist_union (c1 : literal_list, c2 : literal_list) : literal_list {
+    match (c1) {
+        EmptyLList {return c2},
+        LList(var l, var c1) {return LList(l, llist_union(c1, c2))}
+    }
+}
+
+fun llist_len (l : literal_list) : int {
+     match (l) {
+        EmptyLList {return 0},
+        LList(_, var l1) {return 1 + llist_len(l1)}
+    }
+}
+
+fun llist_foreach (f : literal => void, l : literal_list) : void {
+    match (l) {
+        EmptyLList {return},
+        LList(var x, var l1) {f(x); llist_foreach(f, l1)}
+    }
+}
+
+fun llist_contains (l : literal, lis : literal_list) : bool {
+    match (lis){
+    	  EmptyLList {return false},
+    	  LList(var l1, var rest) {
+	  	    if (lit_equal(l, l1)) {
+		       return true
+		    };
+		    return llist_contains (l, rest)
+	  }
+    }
+}
+
+fun pp_llist (l : literal_list) : char* {
+    // number of commas and spaces + trailing zeros
+    let input_len := llist_len (l);
+    
+    let len_ptr : int* = malloc(sizeof(int));
+    *len_ptr = input_len * 2 - 1;
+
+    llist_foreach ((l1 : literal) : void {
+    	*len_ptr = *len_ptr + cast(int, strlen(show_literal(l1)));
+    }, l);
+
+    let len := *len_ptr;
+    // printf("len is %d\n", len);
+
+    let res : char* = malloc (len);
+    // printf("address of res is %ld\n", res);
+    let processing_elem_ptr : int* = malloc(sizeof(int));
+    *processing_elem_ptr = 0;
+    let index_ptr : int* = malloc(sizeof(int));
+    *index_ptr = 0;
+    
+    llist_foreach ((l1 : literal) : void {
+    	// printf("l1 is: %s\n", show_literal(l1));
+    	let lit := show_literal(l1);
+	for (let i := 0; i < strlen(lit); i++){
+	    // printf("setting res[%d] to %c\n", *index_ptr, lit[i]);
+	    res[*index_ptr] = lit[i];
+	    *index_ptr = *index_ptr + 1;
+	};
+
+	if((*processing_elem_ptr) != input_len - 1) {
+	    // printf("setting res[%d] to %c\n", *index_ptr + 1, ',');
+	    res[*index_ptr] = ',';
+	    // printf("setting res[%d] to %c\n", *index_ptr + 2, ' ');
+	    res[*index_ptr + 1] = ' ';
+	    *index_ptr = *index_ptr + 2;
+	};
+	*processing_elem_ptr = *processing_elem_ptr + 1
+    }, l);
+    // printf("address of res is %ld\n", res);
+    // printf("res is: %s\n", res);
+    return res;
+}
+
+/***************** ORDERINGS, MULTISETS ********************/
+
+type ordering_result = Greater | Smaller | Equal
+
+type result_pair = RP (ordering_result, ordering_result)
+
+fun pp_ord_res (r : ordering_result) : char* {
+    let res : char* = malloc(2);
+    match (r) {
+    	  Greater {res[0] = '>'},
+    	  Smaller {res[0] = '<'},
+    	  Equal {res[0] = '='}
+    };
+    res[1] = cast(char, 0);
+    return res;
+}
+
+fun eq_ord_res (r1 : ordering_result, r2 : ordering_result) : bool {
+    let rp := RP(r1, r2);
+    match (rp) {
+    	  RP(Greater, Greater) {return true},
+    	  RP(Smaller, Smaller) {return true},
+    	  RP(Equal, Equal) {return true},
+    	  _ {return false}
+    }
+}
+
+type string_multiset = EmptySMS | SMS(char*, int, string_multiset)
+type literal_multiset = EmptyLMS | LMS(literal, int, literal_multiset)
+
+fun multiset_of_literal (l : literal) : string_multiset {
+    match(l) {
+    	Pos(Atom(var a)) {return SMS(a, 1, EmptySMS)},
+	Neg(Atom(var a)) {return SMS(a, 2, EmptySMS)}
+    };
+    // should never reach here
+    return EmptySMS
+}
+
+fun add_to_lit_multiset (l : literal, ms : literal_multiset) : literal_multiset {
+    match (ms) {
+    	  EmptyLMS {return LMS(l, 1, EmptyLMS)},
+	  LMS(var l1, var n, var rest) {
+	  	  if (lit_equal (l, l1)) {
+		     return LMS(l, n+1, rest)
+		  } else {
+		    return LMS(l1, n, add_to_lit_multiset (l, rest))
+		  }
+	  }
+    };
+    // should never reach here
+    return EmptyLMS
+}
+
+fun multiset_of_clause (c : clause) : literal_multiset {
+    match (c) {
+    	  EmptyClause {return EmptyLMS},
+	  Disj (var l, var c1) {return add_to_lit_multiset(l, multiset_of_clause(c1))}
+    };
+    // should never reach here
+    return EmptyLMS
+}
+
+/* returns domain of a multiset as list */
+fun multiset_domain_s (m : string_multiset) : string_list {
+    match (m) {
+    	  EmptySMS {return EmptySList},
+	  SMS(var s, _, var rest) {return SList(s, multiset_domain_s(rest))}
+    }
+}
+
+/* returns domain of a multiset as list */
+fun multiset_domain_l (m : literal_multiset) : literal_list {
+    match (m) {
+    	  EmptyLMS {return EmptyLList},
+	  LMS(var s, _, var rest) {return LList(s, multiset_domain_l(rest))}
+    }
+}
+
+/* number of occurrences of an element in a multiset  */
+fun multiset_occurrences_s (s : char*, ms : string_multiset) : int {
+    match (ms) {
+    	  EmptySMS {return 0},
+	  SMS(var s1, var n, var rest) {
+	  	  if (streq (s, s1)) {
+		     return n
+		  };
+		  return multiset_occurrences_s (s, rest)
+	  }
+    }
+}
+
+/* number of occurrences of an element in a multiset  */
+fun multiset_occurrences_l (l : literal, ms : literal_multiset) : int {
+    match (ms) {
+    	  EmptyLMS {return 0},
+	  LMS(var l1, var n, var rest) {
+	  	  if (lit_equal (l, l1)) {
+		     return n
+		  };
+		  return multiset_occurrences_l (l, rest)
+	  }
+    }
+}
+
+fun multiset_extension_s (ord : (char*, char*) => ordering_result) : (literal, literal) => ordering_result {
+
+    let res := (l1 : literal, l2 : literal) : ordering_result {
+    	if (lit_equal(l1, l2)) {
+	   return Equal
+	};
+	
+    	let ms1 := multiset_of_literal(l1);
+	let ms2 := multiset_of_literal(l2);
+    	let domain := slist_union(multiset_domain_s(ms1), multiset_domain_s(ms2));
+	
+	let cond := slist_forall (
+	    (m : char*) : bool {
+	    // printf("there are %d instances of %s in ms2\n", multiset_occurrences_s(m, ms2), m);
+	    // printf("there are %d instances of %s in ms1\n", multiset_occurrences_s(m, ms1), m);
+	    // printf("first condition is thus %s\n\n", if (multiset_occurrences_s(m, ms2) <= multiset_occurrences_s(m, ms1)) then "true" else "false");
+	    return (multiset_occurrences_s(m, ms2) <= multiset_occurrences_s(m, ms1)) ||
+	    slist_exists (
+	    	(m1 : char*) : bool {
+		// printf("option: %s\n", m1);
+		// printf("is it bigger than %s? %s\n", m, if eq_ord_res(ord(m1, m), Greater) then "yes" else "no");
+		// printf("does it appear more often in ms2? %s\n", if (multiset_occurrences_s(m1, ms1) > multiset_occurrences_s(m1, ms2)) then "yes" else "no");
+		return eq_ord_res(ord(m1, m), Greater) && (multiset_occurrences_s(m1, ms1) > multiset_occurrences_s(m1, ms2))}
+		, domain
+	    )
+
+	    }, domain
+
+	);
+
+	return if cond then Greater else Smaller;
+    };
+
+    return res
+}
+
+fun multiset_extension_l (ord : (literal, literal) => ordering_result) : (clause, clause) => ordering_result {
+
+    let res := (c1 : clause, c2 : clause) : ordering_result {
+    	if (clause_equal(c1, c2)) {
+	   return Equal
+	};
+	
+    	let ms1 := multiset_of_clause(c1);
+	let ms2 := multiset_of_clause(c2);
+    	let domain := llist_union(multiset_domain_l(ms1), multiset_domain_l(ms2));
+
+	let cond := llist_forall (
+	    (m : literal) : bool {return multiset_occurrences_l(m, ms2) <= multiset_occurrences_l(m, ms1) ||
+	    llist_exists (
+	    	(m1 : literal) : bool {return eq_ord_res(ord(m1, m), Greater) && (multiset_occurrences_l(m1, ms1) > multiset_occurrences_l(m1, ms2))}
+		, domain
+	    )
+
+	    }, domain
+
+	);
+
+	return if cond then Greater else Smaller;
+    };
+
+    return res
+}
+
+fun clause_ordering (ord : (char*, char*) => ordering_result) : (clause, clause) => ordering_result {
+    let literal_ordering := multiset_extension_s(ord);
+    return multiset_extension_l(literal_ordering)
+}
+
+fun get_smaller_clauses (ord : (char*, char*) => ordering_result, f : formula, c : clause) : formula {
+    match (f) {
+        False {return False},
+        Conj(var c1, var f1) {
+            let f2 := get_smaller_clauses (ord, f1, c);
+            return if eq_ord_res(clause_ordering(ord)(c1, c), Smaller) then Conj(c1, f2) else f2
+        }
+    }
+}
+
+
+/************ Superposition Calculus **************/
+
+/* maximal: there does not exist an element bigger than it in the clause */
+fun maximal_elements_aux (ord : (literal, literal) => ordering_result, c : clause, ref_c : clause) : literal_list {
+    // printf("ref_c: %s\n", show_clause(ref_c));
+    let check_exists_bigger := (l1 : literal) : bool {
+    	return clause_exists ((l2 : literal) : bool {
+	       let res := eq_ord_res(Greater, ord(l2, l1));
+	       // printf("%s %s %s\n", show_literal(l2), if res then ">" else "!>", show_literal(l1));
+    	       return res
+	}, ref_c)
+    };
+    match (c) {
+    	  EmptyClause {return EmptyLList},
+	  Disj(var l, var c1) {
+	  	   if (check_exists_bigger (l)) {
+		      // printf("there is an element bigger than %s\n", show_literal(l));
+		      return maximal_elements_aux(ord, c1, ref_c)
+		   } else {
+		      // printf("there is NO element bigger than %s\n", show_literal(l));
+		      return LList(l, maximal_elements_aux(ord, c1, ref_c))
+		   }
+	  }
+    }
+}
+
+fun maximal_elements (ord : (literal, literal) => ordering_result, c : clause) : literal_list {
+    return maximal_elements_aux (ord, c, c)
+}
+
+fun is_maximal (ord : (literal, literal) => ordering_result, c : clause, l : literal) : bool {
+    let max := maximal_elements (ord, c);
+    if (llist_contains(l, max)) {
+       return true;
+    } else {
+       return false;
+    }
+}
+
+fun is_strictly_maximal (ord : (literal, literal) => ordering_result, c : clause, l : literal) : bool {
+    let max := maximal_elements (ord, c);
+    if (llist_contains(l, max) && llist_len(max) == 1) {
+       return true;
+    } else {
+       return false;
+    }
+}
+
+fun superposition (ord : (literal, literal) => ordering_result, f : formula) : formula {
+    // for each clause, compute the maximal literals
+    // among these, find the positive, strictly maximal ones and check if any of the other sets of maximal literals contain their negation.
+    // if so, perform the resolution.
+
+    let flen := formula_len(f);
+    let maximal_in_clauses : literal_list** = malloc(formula_len * sizeof(literal_list*));
+
+    let populate_mic := (f : formula, mic : literal_list**, index : int) : void {
+    	match(f){
+		False {return},
+		Conj(var c, var rest) {
+			 let max = maximal_elements(ord, c);
+			 // TODO .....
+		}
+	}
+
+    }
+
+    
+}
+
+
+fun arr_index_of (ar : [char*], c : char*, len : int) : int {
+    for (let i := 0; i < len ; i++) {
+        if (ar[i] == c) {return i}
+    };
+    return -1
+}
+
+
+
+fun main () : void {
+    let c1 := Disj (Pos(Atom("Q")), Disj (Pos(Atom("P")), EmptyClause));
+    let c2 := Disj (Pos(Atom("P")), Disj (Pos(Atom("Q")), Disj (Pos(Atom("Q")), EmptyClause)));
+    let c3 := Disj (Neg(Atom("Q")), EmptyClause);
+
+    let ord := (a : char*, b : char*) : ordering_result {
+    	// P < Q < R < S
+        let ar := ["P", "Q", "R", "S"];
+        let idx1 := arr_index_of(ar, a, 4);
+        let idx2 := arr_index_of(ar, b, 4);
+    	// printf("%s vs %s\n", a, b);
+	// printf("%d vs %d\n", idx1, idx2);
+        let res := idx1 - idx2;
+	if (res == 0) {return Equal};
+	if (res < 0) {return Smaller};
+	return Greater
+    };
+
+    let lit_ord := multiset_extension_s(ord);
+    
+   /* printf("%s\n", if clause_equal (c1, c2) then "equal" else "different");
+    printf("ordering: %s\n", pp_ord_res(clause_ordering (ord)(c1, c2)));
+    printf("ordering: %s\n", pp_ord_res(clause_ordering (ord)(c2, c3)));
+    printf("ordering: %s\n", pp_ord_res(clause_ordering (ord)(c1, c3)));
+
+    let N := Conj (
+        Disj(Pos(Atom("P")), Disj(Neg(Atom("Q")), EmptyClause)), Conj (
+        Disj(Pos(Atom("Q")), Disj(Neg(Atom("R")), EmptyClause)), Conj (
+        Disj(Pos(Atom("P")), Disj(Neg(Atom("S")), EmptyClause)), Conj (
+        Disj(Pos(Atom("P")), Disj(Pos(Atom("Q")), Disj(Pos(Atom("S")), EmptyClause))), False
+    ))));
+
+    let sc := get_smaller_clauses (ord, N, Disj(Pos(Atom("S")), EmptyClause));
+    printf("formula: %s\n", show_formula(sc));*/
+
+    let c := Disj(Pos(Atom("R")), Disj(Pos(Atom("Performs")), Disj(Pos(Atom("Q")), EmptyClause)));
+
+    let maximal := maximal_elements(lit_ord, c);
+
+    printf("R strictly maximal: %s\n", if(is_strictly_maximal(lit_ord, c, Pos(Atom("R")))) then "yes" else "no");
+    printf("maximal elements: %s\n", pp_llist(maximal))
+
+}
